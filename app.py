@@ -1,16 +1,67 @@
 import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 import sys
 import threading
 import webview
 
 
+def get_app_data_dir():
+    """Return a persistent per-user data directory in %APPDATA% (or ~/.lumina_study)."""
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    data_dir = os.path.join(base, "LuminaStudy")
+    os.makedirs(data_dir, exist_ok=True)
+    return data_dir
+
+
+DATA_FILE_PATH = os.path.join(get_app_data_dir(), "lumina_data.json")
+_DATA_LOCK = threading.Lock()
+
+
+def load_persisted_data():
+    """Load saved Lumina key-value store from disk."""
+    with _DATA_LOCK:
+        if not os.path.exists(DATA_FILE_PATH):
+            return {}
+        try:
+            with open(DATA_FILE_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+
+def save_persisted_data(updates):
+    """Merge updates into lumina_data.json atomically."""
+    if not isinstance(updates, dict):
+        return
+    with _DATA_LOCK:
+        current = {}
+        if os.path.exists(DATA_FILE_PATH):
+            try:
+                with open(DATA_FILE_PATH, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        current = loaded
+            except Exception:
+                current = {}
+        for k, v in updates.items():
+            if v is None:
+                current.pop(k, None)
+            else:
+                current[str(k)] = str(v)
+        tmp_path = DATA_FILE_PATH + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(current, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, DATA_FILE_PATH)
+
+
 def configure_windows_app_id():
     """Give the process a dedicated Windows AppUserModelID so the taskbar doesn't group it under Python."""
     if os.name == "nt":
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Lumina.StudySanctuary.Desktop")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Lumina.Desktop")
         except Exception:
             pass
 
@@ -1087,7 +1138,7 @@ html_content = r"""
             <div class="brand">
                 <div class="brand-orb">✦</div>
                 <div>
-                    <div class="brand-title">Lumina Study Sanctuary</div>
+                    <div class="brand-title">Lumina</div>
                     <div class="brand-sub">Clean notes, custom flashcards &amp; cozy focus desk</div>
                 </div>
             </div>
@@ -1389,16 +1440,44 @@ html_content = r"""
 
     <script>
         // =========================================================================
-        // SAFE STORAGE WRAPPER (Handles pywebview / sandboxed file storage gracefully)
+        // SAFE STORAGE WRAPPER (Synced to local disk + localStorage on fixed port)
         // =========================================================================
         const memoryStorage = {};
+        let syncTimer = null;
+        let pendingSyncUpdates = {};
+
+        function flushStorageToDisk() {
+            const payload = pendingSyncUpdates;
+            pendingSyncUpdates = {};
+            if (Object.keys(payload).length === 0) return;
+            try {
+                fetch('/api/storage', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    keepalive: true
+                }).catch(() => {});
+            } catch (_) {}
+        }
+
+        function scheduleDiskSync(key, value) {
+            pendingSyncUpdates[key] = String(value);
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(flushStorageToDisk, 200);
+        }
+
         function safeGetStorage(key, fallback) {
+            if (Object.prototype.hasOwnProperty.call(memoryStorage, key)) {
+                return memoryStorage[key];
+            }
             try {
                 const val = window.localStorage.getItem(key);
-                return val !== null ? val : fallback;
-            } catch (_) {
-                return Object.prototype.hasOwnProperty.call(memoryStorage, key) ? memoryStorage[key] : fallback;
-            }
+                if (val !== null) {
+                    memoryStorage[key] = val;
+                    return val;
+                }
+            } catch (_) {}
+            return fallback;
         }
         function safeSetStorage(key, value) {
             memoryStorage[key] = String(value);
@@ -1407,6 +1486,23 @@ html_content = r"""
             } catch (_) {
                 // Keep in memoryStorage if localStorage is restricted
             }
+            scheduleDiskSync(key, value);
+        }
+
+        async function hydrateStorageFromDisk() {
+            try {
+                const res = await fetch('/api/storage', { cache: 'no-store' });
+                if (!res.ok) return;
+                const diskData = await res.json();
+                if (diskData && typeof diskData === 'object') {
+                    Object.keys(diskData).forEach(k => {
+                        memoryStorage[k] = String(diskData[k]);
+                        try {
+                            window.localStorage.setItem(k, String(diskData[k]));
+                        } catch (_) {}
+                    });
+                }
+            } catch (_) {}
         }
 
         // =========================================================================
@@ -2566,12 +2662,30 @@ html_content = r"""
             setTimeout(() => {
                 loader.classList.add('fade-out');
                 setTimeout(() => {
-                    loader.remove();
+                    if (loader.parentNode) {
+                        loader.parentNode.removeChild(loader);
+                    }
                 }, 700);
-            }, 1150);
+            }, 950);
         }
 
-        function bootApp() {
+        function reloadStateFromStorage() {
+            currentTheme = safeGetStorage(STORAGE_KEYS.theme, 'botanical');
+            folders = JSON.parse(safeGetStorage(STORAGE_KEYS.folders, '[]'));
+            notes = JSON.parse(safeGetStorage(STORAGE_KEYS.notes, '[]'));
+            flashcards = JSON.parse(safeGetStorage(STORAGE_KEYS.cards, '[]'));
+            todos = JSON.parse(safeGetStorage(STORAGE_KEYS.todos, '[]'));
+            savedCustomTimer = JSON.parse(safeGetStorage(STORAGE_KEYS.customTimer, '{"mins":15,"secs":0}'));
+            savedLofiUrl = safeGetStorage('lumina_clean_lofi_url', '');
+            savedIntention = safeGetStorage('lumina_clean_session_intention', '');
+            alarmEnabled = safeGetStorage('lumina_clean_alarm_enabled', 'true') !== 'false';
+            alarmStyle = safeGetStorage('lumina_clean_alarm_style', 'chime');
+            activeNoteId = notes.length > 0 ? notes[0].id : null;
+        }
+
+        async function bootApp() {
+            await hydrateStorageFromDisk();
+            reloadStateFromStorage();
             setTheme(currentTheme);
             updateAlarmUi();
             if (savedCustomTimer && typeof savedCustomTimer.mins === 'number' && typeof savedCustomTimer.secs === 'number') {
@@ -2604,9 +2718,19 @@ html_content = r"""
 
 
 class _LuminaRequestHandler(BaseHTTPRequestHandler):
-    """Serve Lumina and /favicon.ico over localhost so YouTube embeds receive a valid HTTP Referer/Origin."""
+    """Serve Lumina, /favicon.ico, and /api/storage over localhost on a consistent port."""
 
     def do_GET(self):
+        if self.path == "/api/storage":
+            payload = json.dumps(load_persisted_data(), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if self.path == "/favicon.ico":
             icon_file = resource_path("lumina.ico")
             if os.path.exists(icon_file):
@@ -2630,14 +2754,42 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        if self.path == "/api/storage":
+            try:
+                content_len = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
+                updates = json.loads(raw.decode("utf-8"))
+                save_persisted_data(updates)
+                resp = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+            except Exception:
+                self.send_response(400)
+                self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
+
     def log_message(self, format, *args):
         # Silence console HTTP logs in --noconsole builds
         return
 
 
 def start_local_server():
-    """Start a background local HTTP server on an ephemeral port and return its URL."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _LuminaRequestHandler)
+    """Start a local HTTP server on a fixed port so browser origin & storage stay identical."""
+    server = None
+    for port in range(45891, 45910):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), _LuminaRequestHandler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _LuminaRequestHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -2647,21 +2799,23 @@ def start_local_server():
 if __name__ == '__main__':
     configure_windows_app_id()
     icon_file = resource_path("lumina.ico")
+    webview_profile_dir = os.path.join(get_app_data_dir(), "WebViewProfile")
+    os.makedirs(webview_profile_dir, exist_ok=True)
     local_url, http_server = start_local_server()
     window = webview.create_window(
-        'Lumina — Study & Revision Sanctuary',
+        'Lumina',
         url=local_url,
         width=1220,
         height=780
     )
-    window.events.shown += lambda: apply_windows_window_icon(window, icon_file)
+    window.events.shown += lambda: apply_windows_window_icon(window, icon_path=icon_file) if False else apply_windows_window_icon(window, icon_file)
     try:
+        start_kwargs = {"private_mode": False, "storage_path": webview_profile_dir}
         if os.path.exists(icon_file):
-            try:
-                webview.start(icon=icon_file)
-            except TypeError:
-                webview.start()
-        else:
+            start_kwargs["icon"] = icon_file
+        try:
+            webview.start(**start_kwargs)
+        except TypeError:
             webview.start()
     finally:
         http_server.shutdown()
