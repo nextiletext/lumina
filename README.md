@@ -26,12 +26,16 @@ Three Aesthetic Themes: Switch anytime between Botanical, Espresso, and Lavender
 
 📥 Download & Install (Windows)
 
-Go to the Lumina Releases page: https://github.com/nextiletext/lumina/releases
-
-Download the latest installer (Lumina_Installer1.8.exe—or the newest version number available).
+Open the Releases link above and download the latest installer (Lumina_Installer1.8.exe—or the newest version number available).
 
 Run the installer and follow the setup wizard to launch Lumina from your Desktop or Start Menu.
 
 🔄 Updating to Newer Versions
 
-When a new release drops on https://github.com/nextiletext/lumina/releases (e.g., Lumina_Installer1.9.exe), simply download and run the new installer. Your saved notes, flashcards, folders, and tasks are stored safely in %APPDATA%\LuminaStudy\lumina_data.json and will carry over automatically.
+When a new release drops (e.g., Lumina_Installer1.9.exe), simply download and run the new installer. Your saved notes, flashcards, folders, and tasks are stored safely in %APPDATA%\LuminaStudy\lumina_data.json and will carry over automatically.
+
+💜 Support the Creator
+
+Enjoying Lumina? Check out my other projects and support my work here:
+
+🌐 https://nextiletext.github.io/page/
