@@ -1,4 +1,4 @@
-✦ Lumina (v1.8)
+✦ Lumina Study Sanctuary
 
 Lumina is a clean, distraction-free desktop study & revision sanctuary built for deep focus. Organize plain notes, build custom flashcards, quiz yourself with active recall, and set the mood with lofi radio and customizable study timers—all saved locally on your PC.
 
