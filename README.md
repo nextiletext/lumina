@@ -2,6 +2,8 @@
 
 Lumina is a clean, distraction-free desktop study & revision sanctuary built for deep focus. Organize plain notes, build custom flashcards, quiz yourself with active recall, and set the mood with lofi radio and customizable study timers—all saved locally on your PC.
 
+👉 Download the latest release: https://github.com/nextiletext/lumina/releases
+
 ✨ Features
 
 Notes Studio: Write distraction-free notes with headings, bullet lists, callout boxes, Key Term highlights, optional folders, and instant search.
@@ -24,7 +26,7 @@ Three Aesthetic Themes: Switch anytime between Botanical, Espresso, and Lavender
 
 📥 Download & Install (Windows)
 
-Head over to the Releases page on GitHub.
+Go to the Lumina Releases page: https://github.com/nextiletext/lumina/releases
 
 Download the latest installer (Lumina_Installer1.8.exe—or the newest version number available).
 
@@ -32,4 +34,4 @@ Run the installer and follow the setup wizard to launch Lumina from your Desktop
 
 🔄 Updating to Newer Versions
 
-When a new release drops on the Releases page (e.g., Lumina_Installer1.9.exe), simply download and run the new installer. Your saved notes, flashcards, folders, and tasks are stored safely in %APPDATA%\LuminaStudy\lumina_data.json and will carry over automatically.
+When a new release drops on https://github.com/nextiletext/lumina/releases (e.g., Lumina_Installer1.9.exe), simply download and run the new installer. Your saved notes, flashcards, folders, and tasks are stored safely in %APPDATA%\LuminaStudy\lumina_data.json and will carry over automatically.
